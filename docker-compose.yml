@@ -1,0 +1,115 @@
+# docker-compose.yml
+# ===================
+# Three services:
+#
+#   train   — runs training/train.py once, saves model to ./models/
+#   api     — serves the FastAPI NER API; waits for the model to exist
+#   mlflow  — MLflow tracking UI on port 5000
+#
+# Quick start:
+#   docker compose up train          # train the model (one-shot)
+#   docker compose up api mlflow     # serve the API + MLflow UI
+#
+# Or run everything:
+#   docker compose up                # train first, then api + mlflow come up
+#
+# Environment variables:
+#   All overridable via a .env file (copy .env.example to .env)
+
+version: "3.9"
+
+services:
+
+  # --------------------------------------------------------------------------
+  # train — runs the CRF training script and exits
+  # --------------------------------------------------------------------------
+  train:
+    build: .
+    image: ner-pii:latest
+    container_name: ner-train
+    # Override the Dockerfile CMD to run training instead of uvicorn
+    command: >
+      python -m training.train
+        --data-source csv
+        --data-path data/sample_ner_data.csv
+        --output /app/models/crf_model.joblib
+        --mlflow-uri http://mlflow:5000
+    environment:
+      - MLFLOW_TRACKING_URI=${MLFLOW_TRACKING_URI:-http://mlflow:5000}
+    volumes:
+      # Persist the trained model on the host so the api service can pick it up.
+      # ./models/ is created on the host if it doesn't exist.
+      - ./models:/app/models
+      # Persist MLflow runs (if using local file store instead of the mlflow service)
+      - ./mlruns:/app/mlruns
+    networks:
+      - ner-network
+    depends_on:
+      - mlflow
+
+  # --------------------------------------------------------------------------
+  # api — FastAPI NER serving service
+  # --------------------------------------------------------------------------
+  api:
+    build: .
+    image: ner-pii:latest
+    container_name: ner-api
+    # No command override — uses the Dockerfile CMD (uvicorn)
+    environment:
+      - MODEL_PATH=${MODEL_PATH:-/app/models/crf_model.joblib}
+      - MLFLOW_TRACKING_URI=${MLFLOW_TRACKING_URI:-http://mlflow:5000}
+    volumes:
+      # Mount the models directory so the API picks up the trained model.
+      # This is the same directory the train service writes to.
+      - ./models:/app/models
+    ports:
+      - "${API_PORT:-8000}:8000"
+    networks:
+      - ner-network
+    # The API will crash at startup if the model file doesn't exist.
+    # Run 'docker compose up train' first, or bake the model into the image.
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # --------------------------------------------------------------------------
+  # mlflow — experiment tracking UI
+  # --------------------------------------------------------------------------
+  mlflow:
+    image: python:3.11-slim
+    container_name: ner-mlflow
+    command: >
+      bash -c "pip install --quiet mlflow && mlflow server
+        --host 0.0.0.0
+        --port 5000
+        --backend-store-uri /mlflow/mlruns
+        --default-artifact-root /mlflow/artifacts"
+    volumes:
+      - mlflow-data:/mlflow
+    ports:
+      - "${MLFLOW_PORT:-5000}:5000"
+    networks:
+      - ner-network
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+# ---------------------------------------------------------------------------
+# Volumes and networks
+# ---------------------------------------------------------------------------
+volumes:
+  mlflow-data:
+    # Named volume — persists MLflow data across container restarts
+    # Use 'docker compose down -v' to remove it when you want a clean slate
+
+networks:
+  ner-network:
+    driver: bridge

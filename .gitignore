@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Trained models (mount via volume, don't commit binary artifacts)
+models/
+
+# MLflow experiment data
+mlruns/
+mlartifacts/
+
+# Test cache
+.pytest_cache/
+.coverage
+htmlcov/
+
+# IDE
+.idea/
+.vscode/
+
+# Env file (may contain secrets)
+.env
+
+# macOS
+.DS_Store

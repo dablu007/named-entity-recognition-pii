@@ -1,0 +1,33 @@
+# Don't copy these into the Docker image
+
+# Python cache
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Trained model files — mount via volume in docker-compose instead
+models/
+
+# MLflow run data
+mlruns/
+
+# Test artifacts and coverage
+.pytest_cache/
+htmlcov/
+.coverage
+
+# IDE config
+.idea/
+.vscode/
+
+# Git
+.git/
+.gitignore
+
+# Env files (contain secrets)
+.env
